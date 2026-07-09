@@ -164,12 +164,7 @@ async def credentials_from_refresh_token(refresh_token: str, user_id: str) -> Op
     cached = load_token(user_id)
     if cached:
         raw_expiry = cached.get("expiry")
-        expiry = None
-        if raw_expiry:
-            try:
-                expiry = datetime.fromisoformat(raw_expiry)
-            except (ValueError, TypeError):
-                pass
+        expiry = _naive_utc_expiry(raw_expiry)
         creds = Credentials(
             token=cached.get("token"),
             refresh_token=refresh_token,
