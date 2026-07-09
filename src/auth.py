@@ -137,7 +137,7 @@ def google_exchange_code(code: str, code_verifier: str) -> dict:
     expiry = None
     if "expires_in" in data:
         import time
-        expiry = datetime.fromtimestamp(time.time() + data["expires_in"], tz=timezone.utc).isoformat()
+        expiry = datetime.utcfromtimestamp(time.time() + data["expires_in"]).isoformat()
 
     return {
         "token": data["access_token"],
