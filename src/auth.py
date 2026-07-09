@@ -73,7 +73,16 @@ def decrypt_mcp_token(token: str) -> dict:
 
 
 # ─── PKCE ─────────────────────────────────────────────────────────────────────
-
+def _naive_utc_expiry(raw_expiry):
+    if not raw_expiry:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw_expiry)
+    except (ValueError, TypeError):
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
 def _make_pkce() -> tuple[str, str]:
     """Return (code_verifier, code_challenge_S256)."""
     verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
@@ -210,12 +219,7 @@ def credentials_from_token_data(token_data: dict, user_id: str, update_fn) -> Op
     Auto-refreshes and calls update_fn(new_data) if the token was refreshed.
     """
     raw_expiry = token_data.get("expiry")
-    expiry = None
-    if raw_expiry:
-        try:
-            expiry = datetime.fromisoformat(raw_expiry)
-        except (ValueError, TypeError):
-            pass
+    expiry = _naive_utc_expiry(raw_expiry)
 
     creds = Credentials(
         token=token_data.get("token"),
