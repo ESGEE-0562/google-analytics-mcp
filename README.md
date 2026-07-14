@@ -1,163 +1,117 @@
 # Google Analytics 4 MCP Server
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server for GA4 — lets Claude read and write your Google Analytics data via the GA4 Data API and Admin API.
+A read-only Model Context Protocol server for Google Analytics 4, deployed as a remote HTTP service with OAuth 2.0 and PKCE.
 
-## Available Tools
+## Available tools
 
-| Tool | API | Description |
-|------|-----|-------------|
-| `run_report` | Data API (read) | Fetch traffic, conversions, top pages, any GA4 metric |
-| `get_account_summaries` | Admin API (read) | List all GA4 accounts and properties |
-| `add_referral_exclusion` | Admin API (write) | Block self-referral domains (e.g. PayPal, Stripe) |
-| `create_conversion_event` | Admin API (write) | Mark GA4 events as conversions |
-| `create_audience` | Admin API (write) | Create remarketing audiences |
-| `update_property_settings` | Admin API (write) | Change property name, timezone, currency |
+The server publishes the tool list defined in `server.py`:
 
----
+| Tool | Purpose |
+| --- | --- |
+| `get_account_summaries` | List accessible GA4 accounts and properties |
+| `get_property_details` | Return property details such as time zone and currency |
+| `list_google_ads_links` | List Google Ads links for a property |
+| `list_property_annotations` | List property annotations |
+| `run_report` | Run a standard GA4 Data API report |
+| `run_realtime_report` | Run a GA4 realtime report |
+| `get_custom_dimensions_and_metrics` | List custom dimensions and metrics |
 
-## Setup
+This deployment does not publish GA4 write tools, funnel reports or conversion reports.
 
-### 1. Google Cloud Console
+## Authentication model
 
-1. Go to [console.cloud.google.com](https://console.cloud.google.com)
-2. Create a project (or select existing)
-3. Enable these APIs:
-   - **Google Analytics Data API**
-   - **Google Analytics Admin API**
-4. Go to **APIs & Services → Credentials → Create Credentials → OAuth 2.0 Client ID**
-5. Application type: **Web application**
-6. Add authorized redirect URI: `https://your-app.onrender.com/oauth/callback`
-7. Copy **Client ID** and **Client Secret**
+This server does not use `gcloud` or Application Default Credentials.
 
-### 2. Deploy to Render
+1. The MCP client discovers the OAuth metadata endpoints.
+2. The server registers the client and redirects the user to Google OAuth.
+3. Google returns a refresh token using offline access and PKCE.
+4. The refresh token is encrypted inside a self-contained MCP bearer token.
+5. Each MCP request decrypts that token and refreshes the Google access token when required.
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy)
+The Render logs should show both the MCP method and, for tool calls, the tool name:
 
-Or manually:
+```text
+[MCP] session_id=... methods=['tools/call']
+[TOOL] calling get_account_summaries - creds_present=True
+```
 
-1. Push this repo to GitHub
-2. In [Render](https://render.com), click **New → Web Service**
-3. Connect your GitHub repo
-4. Set environment variables (see below)
-5. Deploy
+If logs show successful `[AUTH]` entries but no `[TOOL]` entry, the request did not reach this server's tool dispatcher. Check that the client is connected to this Render endpoint rather than a different local Google Analytics plugin.
 
-**Required Environment Variables in Render:**
+## Google Cloud setup
 
-| Variable | Value |
-|----------|-------|
-| `GOOGLE_CLIENT_ID` | From Google Cloud Console |
-| `GOOGLE_CLIENT_SECRET` | From Google Cloud Console |
-| `SECRET_KEY` | Random string (Render can auto-generate) |
-| `BASE_URL` | Your Render URL: `https://your-app.onrender.com` |
-| `TOKEN_STORAGE_DIR` | `/tmp/ga_tokens` (or persistent disk path) |
+1. Create or select a Google Cloud project.
+2. Enable the Google Analytics Data API and Google Analytics Admin API.
+3. Create an OAuth 2.0 client ID with application type **Web application**.
+4. Add `https://your-app.onrender.com/oauth/callback` as an authorised redirect URI.
+5. Copy the client ID and client secret into Render.
 
-> **Note:** `/tmp` is ephemeral on Render's free tier — tokens are lost on restart. For production, add a [Render Disk](https://render.com/docs/disks) and set `TOKEN_STORAGE_DIR` to the mount path.
+The server requests only:
 
-### 3. Authenticate
+```text
+https://www.googleapis.com/auth/analytics.readonly
+```
 
-Visit `https://your-app.onrender.com/oauth/login?user_id=yourname` and complete the Google OAuth flow. You'll receive an API key.
+## Render deployment
 
-Multiple users can authenticate by using different `user_id` values.
+Configure these environment variables:
 
----
+| Variable | Required | Value |
+| --- | --- | --- |
+| `GOOGLE_CLIENT_ID` | Yes | Google OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | Yes | Google OAuth client secret |
+| `SECRET_KEY` | Yes | Stable random secret used to encrypt OAuth state and bearer tokens |
+| `BASE_URL` | Yes | Render origin without a trailing slash |
+| `TOKEN_STORAGE_DIR` | No | Defaults to `/tmp/ga_tokens` |
+| `PORT` | No | Render supplies this automatically |
 
-## Configure Claude Desktop
+`SECRET_KEY` must remain stable. Changing it invalidates existing encrypted OAuth state and MCP bearer tokens. The application now fails closed when it is missing.
 
-Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS):
+The bearer token contains the encrypted Google refresh token, so established MCP sessions can survive the loss of `/tmp`. Temporary client-registration and authorisation-code records remain ephemeral. Use a persistent Render disk if those records must survive restarts during an in-progress OAuth flow.
+
+## Connect an MCP client
+
+Use the deployed endpoint:
+
+```text
+https://your-app.onrender.com/mcp
+```
+
+The client should discover:
+
+```text
+/.well-known/oauth-authorization-server
+/.well-known/oauth-protected-resource
+/.well-known/oauth-protected-resource/mcp
+```
+
+Complete the OAuth flow presented by the client. Do not add a manually generated API key or run `gcloud auth application-default login` for this server.
+
+When troubleshooting a client such as Codex, confirm that its connected server reports:
 
 ```json
 {
-  "mcpServers": {
-    "google-analytics": {
-      "type": "http",
-      "url": "https://your-app.onrender.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_API_KEY"
-      }
-    }
-  }
+  "name": "google-analytics",
+  "version": "2.0.0"
 }
 ```
 
----
+A tool catalogue containing tools absent from the table above belongs to a different connector.
 
-## Usage Examples
-
-Once connected to Claude, you can say:
-
-- *"Show me the top 10 pages by sessions for property 123456789 in the last 30 days"*
-- *"List all my GA4 properties"*
-- *"Add PayPal as a referral exclusion for property 123456789"*
-- *"Create a conversion event for 'form_submit' on property 123456789"*
-- *"Create an audience of users who purchased in the last 30 days"*
-- *"Update property 123456789 to use Europe/Berlin timezone and EUR currency"*
-
-All tool calls require `user_id` matching the ID you used when authenticating.
-
----
-
-## Local Development
+## Local development
 
 ```bash
-# Clone and install
-git clone https://github.com/your-username/google-analytics-mcp
-cd google-analytics-mcp
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-
-# Configure
 cp .env.example .env
-# Edit .env with your Google credentials and BASE_URL=http://localhost:8000
-
-# Run
-python main.py
+uvicorn server:app --host 0.0.0.0 --port 8000
 ```
 
-Visit `http://localhost:8000` to start.
+Set `BASE_URL=http://localhost:8000` in `.env`, use a non-placeholder `SECRET_KEY`, and open `http://localhost:8000/status` to inspect the published tools.
 
----
+## Security notes
 
-## OAuth Scopes
-
-The server requests these Google OAuth scopes:
-
-- `https://www.googleapis.com/auth/analytics.readonly` — read GA4 data
-- `https://www.googleapis.com/auth/analytics.edit` — write GA4 admin settings
-- `https://www.googleapis.com/auth/analytics` — full access
-
----
-
-## Architecture
-
-```
-┌─────────────────────────────────────┐
-│         FastAPI Application         │
-│                                     │
-│  /              → Landing page      │
-│  /oauth/login   → Start OAuth flow  │
-│  /oauth/callback → Save tokens      │
-│  /status        → Authenticated users│
-│  /mcp           → MCP HTTP endpoint │
-└─────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────┐
-│         Token Storage               │
-│  {TOKEN_STORAGE_DIR}/<user_id>.json │
-│  {TOKEN_STORAGE_DIR}/_api_keys.json │
-└─────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────┐
-│      Google APIs                    │
-│  GA4 Data API (read)                │
-│  GA4 Admin API (read + write)       │
-└─────────────────────────────────────┘
-```
-
-## Security Notes
-
-- API keys are stored in `_api_keys.json` — protect this file
-- Tokens are user-scoped; each user only accesses their own GA4 data
-- Use HTTPS in production (Render provides this automatically)
-- Set `ALLOWED_EMAILS` env var to restrict which Google accounts can authenticate
+- Never log access tokens, refresh tokens, OAuth codes or bearer tokens.
+- Restrict access through Google OAuth and the MCP bearer token.
+- Keep `SECRET_KEY` and `GOOGLE_CLIENT_SECRET` in Render environment variables.
+- Treat a changed `SECRET_KEY` as a credential rotation requiring clients to reconnect.
