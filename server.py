@@ -354,6 +354,7 @@ async def oauth_metadata():
 
 
 @app.get("/.well-known/oauth-protected-resource")
+@app.get("/.well-known/oauth-protected-resource/mcp")
 async def oauth_protected_resource():
     return JSONResponse({
         "resource": f"{BASE_URL}/mcp",
@@ -511,6 +512,13 @@ async def oauth_callback(
             "<h1>Invalid State</h1><p>Could not decrypt OAuth state. Please try connecting again.</p>",
             status_code=400,
         )
+
+    request_messages = body if isinstance(body, list) else [body]
+    logger.info(
+        "[MCP] session_id=%s methods=%s",
+        session_id,
+        [message.get("method") for message in request_messages],
+    )
 
     user_id = session.get("user_id", "")
     pkce_verifier = session.get("pkce_verifier", "")
@@ -760,7 +768,13 @@ a{{color:#4285f4}}</style>
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "protocol": MCP_PROTOCOL_VERSION, "tools": len(TOOLS)}
+    return {
+        "status": "ok",
+        "server": "google-analytics",
+        "version": "2.0.0",
+        "protocol": MCP_PROTOCOL_VERSION,
+        "tools": len(TOOLS),
+    }
 
 
 @app.get("/", response_class=HTMLResponse)
