@@ -513,13 +513,6 @@ async def oauth_callback(
             status_code=400,
         )
 
-    request_messages = body if isinstance(body, list) else [body]
-    logger.info(
-        "[MCP] session_id=%s methods=%s",
-        session_id,
-        [message.get("method") for message in request_messages],
-    )
-
     user_id = session.get("user_id", "")
     pkce_verifier = session.get("pkce_verifier", "")
 
@@ -676,6 +669,13 @@ async def mcp_post(request: Request):
             {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
             status_code=400,
         )
+
+    request_messages = body if isinstance(body, list) else [body]
+    logger.info(
+        "[MCP] session_id=%s methods=%s",
+        session_id,
+        [message.get("method") for message in request_messages],
+    )
 
     headers = {"mcp-session-id": session_id}
     NO_AUTH = ("initialize", "ping", "notifications/initialized", "tools/list", None)
