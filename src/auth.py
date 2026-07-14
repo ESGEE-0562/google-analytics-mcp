@@ -13,6 +13,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import os
 import secrets
 from datetime import datetime, timezone
@@ -26,6 +27,8 @@ from google.oauth2.credentials import Credentials
 
 from .storage import save_token, load_token
 
+logger = logging.getLogger(__name__)
+
 SCOPES = ["https://www.googleapis.com/auth/analytics.readonly"]
 
 _GOOGLE_AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -37,10 +40,12 @@ def _google_callback_uri() -> str:
     return f"{base}/oauth/callback"
 
 
-# ─── Fernet encryption (key derived from SECRET_KEY or GOOGLE_CLIENT_SECRET) ─
+# ─── Fernet encryption ───────────────────────────────────────────────────────
 
 def _get_fernet() -> Fernet:
-    secret = os.getenv("SECRET_KEY") or os.getenv("GOOGLE_CLIENT_SECRET", "changeme")
+    secret = os.getenv("SECRET_KEY")
+    if not secret:
+        raise RuntimeError("SECRET_KEY must be configured")
     key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest())
     return Fernet(key)
 
@@ -83,6 +88,8 @@ def _naive_utc_expiry(raw_expiry):
     if parsed.tzinfo is not None:
         parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
     return parsed
+
+
 def _make_pkce() -> tuple[str, str]:
     """Return (code_verifier, code_challenge_S256)."""
     verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
@@ -188,11 +195,15 @@ async def credentials_from_refresh_token(refresh_token: str, user_id: str) -> Op
         # Cache exists but token expired — fall through to refresh below
         if creds.refresh_token:
             try:
-                loop = asyncio.get_event_loop()
+                loop = asyncio.get_running_loop()
                 await loop.run_in_executor(None, lambda: creds.refresh(Request()))
                 save_token(user_id, _creds_to_dict(creds))
                 return creds
             except Exception:
+                logger.exception(
+                    "Failed to refresh cached GA4 credentials for user_id=%s",
+                    user_id,
+                )
                 return None
 
     # ── /tmp empty (server restart): refresh from scratch ──
@@ -205,11 +216,15 @@ async def credentials_from_refresh_token(refresh_token: str, user_id: str) -> Op
         scopes=SCOPES,
     )
     try:
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, lambda: creds.refresh(Request()))
         save_token(user_id, _creds_to_dict(creds))  # cache for subsequent calls
         return creds
     except Exception:
+        logger.exception(
+            "Failed to refresh GA4 credentials from embedded refresh token for user_id=%s",
+            user_id,
+        )
         return None
 
 
@@ -236,6 +251,10 @@ def credentials_from_token_data(token_data: dict, user_id: str, update_fn) -> Op
             creds.refresh(Request())
             update_fn(_creds_to_dict(creds))
         except Exception:
+            logger.exception(
+                "Failed to refresh stored GA4 token data for user_id=%s",
+                user_id,
+            )
             return None
 
     return creds if creds.valid else None
