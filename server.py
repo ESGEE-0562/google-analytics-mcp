@@ -442,7 +442,7 @@ async def authorize(
 <body>
   <div style="font-size:2.5em;margin-bottom:12px">📊</div>
   <h1>Google Analytics MCP</h1>
-  <p>Connect your Google Analytics account to use GA4 tools in Claude.</p>
+  <p>Connect your Google Analytics account to use GA4 tools in Codex.</p>
   <a class="btn" href="{ga_auth_link}">Connect Google Analytics</a>
   <p class="note">Read-only access to your Analytics properties.</p>
 </body></html>""")
@@ -534,11 +534,11 @@ async def oauth_callback(
 <body>
   <div class="ok">✓</div>
   <h1>Google Analytics Reconnected</h1>
-  <p>Your GA4 account has been re-linked. You can now use Google Analytics tools in Claude.</p>
+  <p>Your GA4 account has been re-linked. You can now use Google Analytics tools in Codex.</p>
   <p style="color:#888;font-size:.9em">You may close this tab.</p>
 </body></html>""")
 
-    # Initial flow: issue MCP auth code and redirect back to claude.ai
+    # Initial flow: issue an MCP auth code and redirect back to the MCP client.
     redirect_uri = session.get("redirect_uri", "")
     client_state = session.get("client_state", "")
 
@@ -752,14 +752,14 @@ a{{color:#4285f4}}</style>
   <h2>Tools (7)</h2>
   <ul>{''.join(f"<li><code>{t['name']}</code></li>" for t in TOOLS)}</ul>
 
-  <h2>OAuth Flow (claude.ai)</h2>
+  <h2>OAuth Flow (Codex)</h2>
   <ol>
-    <li>claude.ai discovers <code>/.well-known/oauth-authorization-server</code></li>
+    <li>Codex discovers <code>/.well-known/oauth-authorization-server</code></li>
     <li>Registers via <code>POST /register</code></li>
     <li>User visits <code>/authorize</code> → clicks "Connect Google Analytics"</li>
     <li><code>/auth/google</code> → Google OAuth (PKCE verifier encrypted in state)</li>
-    <li>Callback → GA4 token saved, MCP auth code issued → redirected to claude.ai</li>
-    <li>claude.ai exchanges code at <code>POST /token</code></li>
+    <li>Callback → GA4 token saved, MCP auth code issued → redirected to Codex</li>
+    <li>Codex exchanges code at <code>POST /token</code></li>
     <li>Uses Bearer token on <code>POST /mcp</code></li>
   </ol>
   <p>Re-authorize GA4: <code>{BASE_URL}/auth/google/reconnect?user_id=&lt;id&gt;</code></p>

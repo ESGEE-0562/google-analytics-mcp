@@ -102,7 +102,7 @@ class GoogleOAuthProvider(
     async def handle_google_callback(self, code: str, encrypted_state: str) -> str:
         """
         Called from the /oauth/callback route.
-        Returns the MCP redirect URI (back to claude.ai) with code + state.
+        Returns the MCP redirect URI (back to the MCP client) with code + state.
         """
         try:
             session = decrypt_state(encrypted_state)
